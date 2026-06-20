@@ -1,0 +1,5 @@
+game_history.json
+liste_jeux_formatee.txt
+liste_formatee.txt
+__pycache__/
+*.pyc
