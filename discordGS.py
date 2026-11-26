@@ -411,6 +411,22 @@ class GameSimulatorApp:
             shutil.copy(sys.executable, target_path)
             self.temp_exe_name = target_path
 
+            # Copie les DLL de Python a cote du faux exe (sinon il ne demarre pas)
+            self.extra_files = []
+            py_dir = os.path.dirname(sys.executable)
+            for f in os.listdir(py_dir):
+                if f.lower().endswith(".dll"):
+                    dst = os.path.join(target_folder, f)
+                    if not os.path.exists(dst):
+                        try:
+                            shutil.copy(os.path.join(py_dir, f), dst)
+                            self.extra_files.append(dst)
+                        except Exception:
+                            pass
+
+            env = os.environ.copy()
+            env["PYTHONHOME"] = sys.base_prefix
+
             if getattr(sys, 'frozen', False):
                 cmd = [self.temp_exe_name, "--dummy-mode"]
             else:
@@ -421,13 +437,29 @@ class GameSimulatorApp:
             if os.name == 'nt':
                 creation_flags = 0x08000000 
 
-            self.running_process = subprocess.Popen(cmd, creationflags=creation_flags)
+            self.running_process = subprocess.Popen(cmd, creationflags=creation_flags, env=env,
+                                                     stderr=subprocess.PIPE)
+            self.root.after(2500, self.check_process_alive)
             self.pulse_time = 0
             self.animate_status()
             self.update_button_states()
         except Exception as e:
             messagebox.showerror("Fail", str(e))
             self.cleanup()
+
+    def check_process_alive(self):
+        # Affiche l'erreur si le faux jeu s'est arrete tout seul
+        proc = self.running_process
+        if proc is not None and proc.poll() is not None:
+            try:
+                err = proc.stderr.read().decode(errors="replace")[-1500:]
+            except Exception:
+                err = ""
+            self.running_process = None
+            self.cleanup()
+            self.update_button_states()
+            messagebox.showerror("Le faux jeu s'est arrete",
+                                 f"Code de sortie : {proc.returncode}\n\n{err or '(aucun message)'}")
 
     def stop_simulation(self):
         if self.running_process:
@@ -441,6 +473,12 @@ class GameSimulatorApp:
         self.update_button_states()
 
     def cleanup(self):
+        for f in getattr(self, "extra_files", []):
+            try:
+                os.remove(f)
+            except Exception:
+                pass
+        self.extra_files = []
         if self.temp_exe_name:
             try:
                 if os.path.exists(self.temp_exe_name):
